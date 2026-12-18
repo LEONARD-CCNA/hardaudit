@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hardaudit"
+version = "1.0.0"
+description = "Audits a Linux server's hardening and writes a reviewed script to fix what's safe to fix."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Leonard Kiprotich" }]
+dependencies = []
+
+[project.scripts]
+hardaudit = "hardaudit.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["hardaudit*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,24 @@
+duka-web-01: score 29 -> 62 (+33)
+
+Fixed (21):
+  ACC-06  New files aren't readable by everyone
+  FILE-02 Password hashes are private
+  FILE-04 Scheduled jobs can only be changed by root
+  FILE-06 No system files anyone can change
+  FILE-07 Shared folders are protected
+  FILE-10 Home folders are private
+  KRN-02  This machine doesn't route traffic
+  KRN-03  ICMP redirects are ignored
+  KRN-04  ICMP redirects aren't sent
+  KRN-05  Source-routed packets are refused
+  KRN-09  Impossible packets are logged
+  KRN-10  Kernel messages are restricted to root
+  KRN-15  Unprivileged BPF is off
+  KRN-16  Rarely used kernel modules can't be loaded
+  LOG-03  Logs survive a reboot
+  LOG-04  Log files can't be changed by other users
+  SSH-04  X11 forwarding is off
+  SSH-05  Few password attempts per connection
+  SSH-06  Short login grace time
+  SSH-07  Dead sessions are closed
+  SSH-10  SSH host keys are private

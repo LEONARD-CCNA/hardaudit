@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# hardaudit 1.0.0 fix script
+# Generated 2026-12-18T09:00:00+03:00 for duka-web-01 (Ubuntu 24.04.1 LTS), audit score 29/100.
+#
+# It fixes 21 finding(s): SSH-04, SSH-05, SSH-06, SSH-07, SSH-10, ACC-06, FILE-02, FILE-04, FILE-06, FILE-07, FILE-10, KRN-02, KRN-03, KRN-04, KRN-05, KRN-09, KRN-10, KRN-15, KRN-16, LOG-03, LOG-04
+# Everything else in the report needs a person to decide; the report says how.
+#
+# Read it first. Then:
+#   sudo bash fix.sh            shows what it would change, and changes nothing
+#   sudo bash fix.sh --apply    makes the changes, backing up every file it touches first
+set -euo pipefail
+
+ROOT=/mnt/images/duka-web-01
+LIVE=0
+APPLY=0
+case "${1:-}" in
+  --apply) APPLY=1 ;;
+  "") ;;
+  *) echo "Usage: bash $0 [--apply]" >&2; exit 64 ;;
+esac
+if [[ $APPLY == 1 && $LIVE == 1 && $EUID -ne 0 ]]; then
+  echo "Run it as root: sudo bash $0 --apply" >&2
+  exit 1
+fi
+BACKUP="$( [[ $ROOT == / ]] && echo "" || echo "${ROOT%/}" )/var/backups/hardaudit-$(date +%Y%m%d-%H%M%S)"
+
+# The path of a file in the system being fixed.
+p() { if [[ $ROOT == / ]]; then printf '%s' "$1"; else printf '%s%s' "${ROOT%/}" "$1"; fi; }
+step() { printf '\n== %s\n' "$1"; }
+would() { printf '   would %s\n' "$*"; }
+done_() { printf '   done: %s\n' "$*"; }
+backup() {
+  local f; f=$(p "$1")
+  [[ -e $f && ! -e $BACKUP$1 ]] || return 0
+  mkdir -p "$BACKUP$(dirname "$1")"
+  cp -a "$f" "$BACKUP$1"
+}
+# Never follow a symbolic link: someone could have swapped a file for a link since the audit.
+safe() {
+  local f; f=$(p "$1")
+  if [[ -L $f ]]; then echo "   skipped $1: it's now a symbolic link" >&2; return 1; fi
+  if [[ ! -e $f ]]; then echo "   skipped $1: it no longer exists" >&2; return 1; fi
+}
+fix_chmod() {
+  safe "$2" || return 0
+  if [[ $APPLY == 1 ]]; then chmod "$1" "$(p "$2")"; done_ "chmod $1 $2"; else would "chmod $1 $2"; fi
+}
+fix_chown() {
+  safe "$2" || return 0
+  if [[ $APPLY == 1 ]]; then chown -h "$1" "$(p "$2")"; done_ "chown $1 $2"; else would "chown $1 $2"; fi
+}
+write_file() {  # path, mode, content
+  if [[ $APPLY == 1 ]]; then
+    backup "$1"
+    mkdir -p "$(dirname "$(p "$1")")"
+    printf '%s' "$3" > "$(p "$1")"
+    chmod "$2" "$(p "$1")"
+    done_ "wrote $1"
+  else
+    would "write $1:"
+    printf '%s' "$3" | sed 's/^/      | /'
+  fi
+}
+set_login_defs() {  # key, value
+  local f; f=$(p /etc/login.defs)
+  if [[ $APPLY == 1 ]]; then
+    backup /etc/login.defs
+    if grep -Eq "^[[:space:]]*$1([[:space:]]|$)" "$f"; then
+      sed -i -E "s/^[[:space:]]*$1([[:space:]].*)?$/$1\t\t$2/" "$f"
+    else
+      printf '%s\t\t%s\n' "$1" "$2" >> "$f"
+    fi
+    done_ "set $1 to $2 in /etc/login.defs"
+  else
+    would "set $1 to $2 in /etc/login.defs"
+  fi
+}
+disable_line() {  # file, line number: comment out a setting that would override the fix
+  if [[ $APPLY == 1 ]]; then
+    backup "$1"
+    sed -i "$2s/^/# disabled by hardaudit: /" "$(p "$1")"
+    done_ "commented out line $2 of $1"
+  else
+    would "comment out line $2 of $1"
+  fi
+}
+reload_sshd() {
+  [[ $LIVE == 1 ]] || return 0
+  if [[ $APPLY != 1 ]]; then would "reload the SSH server"; return 0; fi
+  if [[ ! -d /run/systemd/system ]]; then echo "   note: no systemd here; restart sshd yourself to use the new settings"; return 0; fi
+  if systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null; then done_ "reloaded the SSH server"
+  else echo "   note: the SSH server isn't running as a service; it reads the new settings when it next starts"; fi
+}
+on_live() {  # run a command only on the machine itself, and don't stop if it fails
+  if [[ $LIVE != 1 ]]; then return 0; fi
+  if [[ $APPLY == 1 ]]; then
+    if "$@" >/dev/null 2>&1; then done_ "$*"; else echo "   warning: '$*' failed; the change applies after a reboot" >&2; fi
+  else
+    would "run $*"
+  fi
+}
+
+step "Tighten file permissions"
+fix_chmod go-rwx /etc/ssh/ssh_host_rsa_key   # SSH-10
+fix_chmod u-x,g-wx,o-rwx /etc/shadow   # FILE-02
+fix_chmod go-w /etc/cron.d/backup   # FILE-04
+fix_chmod o-w /etc/cron.d/backup   # FILE-06
+fix_chmod o-w /etc/app/settings.conf   # FILE-06
+fix_chmod o-w /var/log/app.log   # FILE-06
+fix_chmod +t /srv/shared   # FILE-07
+fix_chmod o-rwx /home/otieno   # FILE-10
+fix_chmod o-rwx /var/log/auth.log   # LOG-04
+step "Account defaults in /etc/login.defs"
+set_login_defs UMASK 027   # ACC-06
+step "Kernel and network settings"   # KRN-02, KRN-03, KRN-04, KRN-05, KRN-09, KRN-10, KRN-15
+write_file /etc/sysctl.d/99-zz-hardaudit.conf 644 '# Written by hardaudit: kernel and network hardening.
+net.ipv4.ip_forward = 0
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.default.accept_redirects = 0
+net.ipv6.conf.all.accept_redirects = 0
+net.ipv6.conf.default.accept_redirects = 0
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.default.send_redirects = 0
+net.ipv4.conf.all.accept_source_route = 0
+net.ipv4.conf.default.accept_source_route = 0
+net.ipv6.conf.all.accept_source_route = 0
+net.ipv6.conf.default.accept_source_route = 0
+net.ipv4.conf.all.log_martians = 1
+net.ipv4.conf.default.log_martians = 1
+kernel.dmesg_restrict = 1
+kernel.unprivileged_bpf_disabled = 2
+'
+on_live sysctl --system
+step "SSH server settings"   # SSH-04, SSH-05, SSH-06, SSH-07
+SSH_BLOCK='# >>> hardaudit
+# Added by hardaudit. sshd uses the first value it finds for a setting, so these
+# are at the top to take effect whatever the rest of the file or the included files say.
+X11Forwarding no
+MaxAuthTries 4
+LoginGraceTime 60
+ClientAliveInterval 300
+# <<< hardaudit
+'
+if [[ $APPLY == 1 ]] && safe /etc/ssh/sshd_config; then
+  backup /etc/ssh/sshd_config
+  f=$(p /etc/ssh/sshd_config)
+  { printf '%s' "$SSH_BLOCK"; cat "$f"; } > "$f.hardaudit-new"
+  cat "$f.hardaudit-new" > "$f" && rm -f "$f.hardaudit-new"
+  err=$(mktemp)
+  if [[ $ROOT == / ]] && command -v sshd >/dev/null && ! sshd -t 2>"$err"; then
+    cp -a "$BACKUP/etc/ssh/sshd_config" "$f"
+    echo "   sshd rejected the new settings, so the old file was put back:" >&2
+    cat "$err" >&2; rm -f "$err"
+    exit 1
+  fi
+  rm -f "$err"
+  done_ "added 4 setting(s) to the top of /etc/ssh/sshd_config"
+elif [[ $APPLY != 1 ]]; then
+  would "add to the top of /etc/ssh/sshd_config:"
+  printf '%s' "$SSH_BLOCK" | sed 's/^/      | /'
+fi
+reload_sshd
+step "Stop rarely used kernel modules from loading"   # KRN-16
+write_file /etc/modprobe.d/60-hardaudit.conf 644 '# Written by hardaudit: kernel modules this server doesn'"'"'t need.
+install cramfs /bin/false
+blacklist cramfs
+install freevxfs /bin/false
+blacklist freevxfs
+install jffs2 /bin/false
+blacklist jffs2
+install hfs /bin/false
+blacklist hfs
+install hfsplus /bin/false
+blacklist hfsplus
+install dccp /bin/false
+blacklist dccp
+install sctp /bin/false
+blacklist sctp
+install rds /bin/false
+blacklist rds
+install tipc /bin/false
+blacklist tipc
+'
+step 'Write /etc/systemd/journald.conf.d/60-hardaudit.conf'   # LOG-03
+write_file /etc/systemd/journald.conf.d/60-hardaudit.conf 644 '# Written by hardaudit: keep the journal on disk.
+[Journal]
+Storage=persistent
+'
+command -v systemctl >/dev/null && on_live systemctl restart systemd-journald
+
+echo
+if [[ $APPLY == 1 ]]; then
+  echo "Done. Backups of changed files are in $BACKUP."
+  echo "Run hardaudit again to check the result."
+else
+  echo "Nothing was changed. Run 'sudo bash $0 --apply' to make these changes."
+fi
