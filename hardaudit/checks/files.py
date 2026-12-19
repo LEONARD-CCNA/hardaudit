@@ -62,17 +62,21 @@ def _perm_check(system, items, *, bad_mode, fix_mode, owner_root=True, groups_ok
             continue
         present += 1
         wrong = False
+        # A link is harmless itself; what matters is the file it leads to, so fix that file.
+        # (The fix script refuses to act through links, in case one is swapped after the audit.)
+        target = system.resolve(path) or path
         if st.st_mode & bad_mode:
             wrong = True
-            fixes.append(Chmod(path, fix_mode))
+            fixes.append(Chmod(target, fix_mode))
         if owner_root and system.owner_uid(st) != 0:
             wrong = True
-            fixes.append(Chown(path, "root"))
+            fixes.append(Chown(target, "root"))
         if groups_ok is not None and system.group_name(system.owner_gid(st)) not in groups_ok:
             wrong = True
-            fixes.append(Chown(path, ":root"))
+            fixes.append(Chown(target, ":root"))
         if wrong:
-            evidence.append(f"{path}  {describe_mode(system, st)}")
+            shown = path if target == path else f"{path} -> {target}"
+            evidence.append(f"{shown}  {describe_mode(system, st)}")
     return present, evidence, fixes
 
 

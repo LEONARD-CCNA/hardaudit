@@ -190,3 +190,20 @@ def test_batched_apply_handles_odd_names_and_a_percent_root(tmp_path):
     assert all((root / n.lstrip("/")).stat().st_mode & 0o777 == 0o666 for n in names)
     subprocess.run(["bash", str(script), "--apply"], capture_output=True, text=True, check=True)
     assert all((root / n.lstrip("/")).stat().st_mode & 0o777 == 0o664 for n in names)
+
+
+def test_cron_job_that_is_a_link_gets_its_target_fixed(hard_tree, tmp_path):
+    import subprocess
+    # Like the Edge browser's daily job on GitHub's runners: a link in /etc/cron.daily to a file anyone can change.
+    target = hard_tree.file("/opt/vendor/cron/update", "#!/bin/sh\n", 0o777)
+    hard_tree.link("/etc/cron.daily/vendor-update", "/opt/vendor/cron/update")
+    s = hard_tree.system()
+    rep = audit.run(s)
+    f04 = next(f for f in rep.findings if f.id == "FILE-04")
+    assert f04.status == "fail"
+    assert any("/etc/cron.daily/vendor-update -> /opt/vendor/cron/update" in e for e in f04.evidence)
+    script = tmp_path / "fix.sh"
+    script.write_text(fix.build(rep, s))
+    subprocess.run(["bash", str(script), "--apply"], capture_output=True, text=True, check=True)
+    assert target.stat().st_mode & 0o022 == 0
+    assert next(f for f in audit.run(hard_tree.system()).findings if f.id == "FILE-04").status == "pass"

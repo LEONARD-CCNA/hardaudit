@@ -95,6 +95,16 @@ class System:
         except PermissionError:
             return False
 
+    def resolve(self, path: str) -> str | None:
+        """`path` with every link followed, as a path inside the audited system. None if missing."""
+        p = self.real(path)
+        if p is None:
+            return None
+        try:
+            return "/" + str(p.relative_to(self.root)).lstrip(".").lstrip("/")
+        except ValueError:
+            return None
+
     def stat(self, path: str) -> os.stat_result | None:
         p = self.real(path)
         if p is None:
