@@ -168,3 +168,25 @@ def test_thousands_of_fixes_build_quickly(weak_tree, tmp_path):
     script = fix.build(rep, s)
     assert time.time() - start < 5
     assert script.count("fix_chmod o-w /srv/data/file") == 3000
+
+
+def test_batched_apply_handles_odd_names_and_a_percent_root(tmp_path):
+    import subprocess
+    from hardaudit.model import Chmod
+    root = tmp_path / "100% disk"
+    names = [f"/srv/f{i}" for i in range(300)] + ["/srv/with space", "/srv/new\nline", "/srv/-dash", "/srv/a&b"]
+    for n in names:
+        f = root / n.lstrip("/")
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("x")
+        f.chmod(0o666)
+    lines = [fix.HEADER.format(version="t", generated="t", host="h", os="o", score=0, n=1, ids="FILE-06",
+                               name="fix.sh", root=fix.q(str(root)), live=0), 'step "Tighten file permissions"']
+    lines += [f"fix_chmod o-w {fix.q(n)}" for n in names] + ["flush_queue", fix.FOOTER]
+    script = tmp_path / "fix.sh"
+    script.write_text("\n".join(lines))
+    preview = subprocess.run(["bash", str(script)], capture_output=True, text=True, check=True).stdout
+    assert preview.count("would chmod o-w") == 25 and "and 279 more" in preview
+    assert all((root / n.lstrip("/")).stat().st_mode & 0o777 == 0o666 for n in names)
+    subprocess.run(["bash", str(script), "--apply"], capture_output=True, text=True, check=True)
+    assert all((root / n.lstrip("/")).stat().st_mode & 0o777 == 0o664 for n in names)

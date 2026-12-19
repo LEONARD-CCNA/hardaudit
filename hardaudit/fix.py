@@ -56,18 +56,43 @@ backup() {{
   cp -a "$f" "$BACKUP$1"
 }}
 # Never follow a symbolic link: someone could have swapped a file for a link since the audit.
+# Plain tests, no subshells: a neglected server can need hundreds of thousands of these.
 safe() {{
-  local f; f=$(p "$1")
+  local f=$1; [[ $ROOT == / ]] || f=${{ROOT%/}}$1
   if [[ -L $f ]]; then echo "   skipped $1: it's now a symbolic link" >&2; return 1; fi
   if [[ ! -e $f ]]; then echo "   skipped $1: it no longer exists" >&2; return 1; fi
 }}
-fix_chmod() {{
-  safe "$2" || return 0
-  if [[ $APPLY == 1 ]]; then chmod "$1" "$(p "$2")"; done_ "chmod $1 $2"; else would "chmod $1 $2"; fi
-}}
-fix_chown() {{
-  safe "$2" || return 0
-  if [[ $APPLY == 1 ]]; then chown -h "$1" "$(p "$2")"; done_ "chown $1 $2"; else would "chown $1 $2"; fi
+# chmod and chown are queued and run in batches by flush_queue, not once per file.
+Q_KIND=(); Q_ARG=(); Q_PATH=()
+fix_chmod() {{ safe "$2" || return 0; Q_KIND+=(chmod); Q_ARG+=("$1"); Q_PATH+=("$2"); }}
+fix_chown() {{ safe "$2" || return 0; Q_KIND+=(chown); Q_ARG+=("$1"); Q_PATH+=("$2"); }}
+SHOW=25
+flush_queue() {{
+  local n=${{#Q_PATH[@]}} i key kind arg keys=() list=()
+  (( n )) || return 0
+  local -A seen=()
+  for (( i = 0; i < n; i++ )); do
+    key="${{Q_KIND[i]}} ${{Q_ARG[i]}}"
+    [[ -n ${{seen[$key]:-}} ]] || {{ seen[$key]=1; keys+=("$key"); }}
+  done
+  for key in "${{keys[@]}}"; do
+    kind=${{key%% *}}; arg=${{key#* }}; list=()
+    for (( i = 0; i < n; i++ )); do
+      [[ ${{Q_KIND[i]}} == "$kind" && ${{Q_ARG[i]}} == "$arg" ]] && list+=("${{Q_PATH[i]}}")
+    done
+    for (( i = 0; i < ${{#list[@]}} && i < SHOW; i++ )); do
+      if [[ $APPLY == 1 ]]; then done_ "$kind $arg ${{list[i]}}"; else would "$kind $arg ${{list[i]}}"; fi
+    done
+    (( ${{#list[@]}} > SHOW )) && echo "   ...and $(( ${{#list[@]}} - SHOW )) more, all listed in this script"
+    if [[ $APPLY == 1 ]]; then
+      local opt=(); [[ $kind == chown ]] && opt=(-h)
+      local pre=""; [[ $ROOT == / ]] || pre=${{ROOT%/}}
+      for i in "${{list[@]}}"; do printf '%s%s\0' "$pre" "$i"; done |
+        xargs -0 -r "$kind" "${{opt[@]}}" "$arg" ||
+        echo "   warning: some $kind $arg changes failed; run hardaudit again to see which" >&2
+    fi
+  done
+  Q_KIND=(); Q_ARG=(); Q_PATH=()
 }}
 write_file() {{  # path, mode, content
   if [[ $APPLY == 1 ]]; then
@@ -154,9 +179,11 @@ def build(report: Report, system: System, name: str = "fix.sh") -> str:
     if groups[Chown]:
         out.append('step "Give files back to root"')
         out += [f"fix_chown {q(fx.owner)} {q(fx.path)}   # {owners[Chown][fx]}" for fx in groups[Chown]]
+        out.append("flush_queue")
     if groups[Chmod]:
         out.append('step "Tighten file permissions"')
         out += [f"fix_chmod {q(fx.mode)} {q(fx.path)}   # {owners[Chmod][fx]}" for fx in groups[Chmod]]
+        out.append("flush_queue")
     if groups[LoginDefs]:
         out.append('step "Account defaults in /etc/login.defs"')
         out += [f"set_login_defs {q(fx.key)} {q(fx.value)}   # {owners[LoginDefs][fx]}" for fx in groups[LoginDefs]]
