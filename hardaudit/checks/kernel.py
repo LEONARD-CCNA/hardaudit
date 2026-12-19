@@ -67,7 +67,9 @@ def _evaluate(system, keys, good, fix_value, default):
             missing += 1           # this kernel doesn't have the setting, e.g. IPv6 turned off
             continue
         entry = sysctl.persistent(system, key, entries)
-        boot = entry.value if entry else default
+        # On a running system, a setting no file mentions keeps whatever set it at boot (the kernel, or
+        # systemd itself), so only an explicit line can say it will change. Images only have the files.
+        boot = entry.value if entry else (None if system.live else default)
         source = f"{entry.where}  {key} = {entry.value}" if entry else f"{key} isn't set in any sysctl file" + (f"; the kernel default is {default}" if default and not system.live else "")
         if system.live:
             if running not in good:

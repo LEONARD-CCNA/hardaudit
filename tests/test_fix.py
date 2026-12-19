@@ -156,3 +156,15 @@ def test_live_script_refuses_to_apply_without_root(tmp_path):
     path.write_text(fix.build(rep, s))
     r = run(path, "--apply")
     assert r.returncode == 1 and "sudo" in r.stderr
+
+
+def test_thousands_of_fixes_build_quickly(weak_tree, tmp_path):
+    import time
+    for i in range(3000):
+        weak_tree.file(f"/srv/data/file{i}.txt", "x", 0o666)
+    s = weak_tree.system()
+    rep = audit.run(s)
+    start = time.time()
+    script = fix.build(rep, s)
+    assert time.time() - start < 5
+    assert script.count("fix_chmod o-w /srv/data/file") == 3000

@@ -288,3 +288,11 @@ def test_a_crashing_check_is_reported_as_unknown(weak_tree, monkeypatch):
     monkeypatch.setattr(check, "func", lambda s: 1 / 0)
     found, _ = statuses(weak_tree.system(), only={"updates"})
     assert found["UPD-01"].status == "unknown" and "division by zero" in found["UPD-01"].detail
+
+
+def test_unset_setting_that_is_right_now_is_not_assumed_to_revert(hard_tree):
+    # Ubuntu 26.04 turns these on at boot without a sysctl file; don't guess the kernel default.
+    (hard_tree.root / "usr/lib/sysctl.d/99-protect-links.conf").unlink()
+    s = LiveSystem(hard_tree, {"fs.protected_symlinks": "1", "fs.protected_hardlinks": "1"})
+    found, _ = statuses(s, only={"kernel"})
+    assert found["KRN-14"].status == "pass"

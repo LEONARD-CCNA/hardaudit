@@ -144,13 +144,12 @@ def build(report: Report, system: System, name: str = "fix.sh") -> str:
         n=len(fixed), ids=", ".join(f.id for f in fixed) or "none", name=name, root=q(root),
         live=1 if system.live else 0)]
 
-    groups: dict[type, list] = OrderedDict((t, []) for t in (Chown, Chmod, LoginDefs, Sysctl, SshOption, DisableModule, DropIn))
-    owners: dict[type, dict] = {t: {} for t in groups}
+    # Fixes are hashable, so duplicates are dropped in constant time: a busy server can need thousands.
+    owners: dict[type, dict] = OrderedDict((t, {}) for t in (Chown, Chmod, LoginDefs, Sysctl, SshOption, DisableModule, DropIn))
     for f in fixed:
         for fx in f.fixes:
-            if fx not in groups[type(fx)]:
-                groups[type(fx)].append(fx)
-                owners[type(fx)][fx] = f.id
+            owners[type(fx)].setdefault(fx, f.id)
+    groups = {t: list(d) for t, d in owners.items()}
 
     if groups[Chown]:
         out.append('step "Give files back to root"')

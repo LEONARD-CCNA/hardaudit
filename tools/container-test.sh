@@ -25,6 +25,8 @@ echo "net.ipv4.ip_forward = 1" >> /etc/sysctl.conf
 export PYTHONPATH=/src
 out=/src/out/$ID-$VERSION_ID
 mkdir -p "$out"
+# Reports are private by default (mode 600); let the CI runner outside the container upload them.
+trap 'chmod -R a+rX /src/out' EXIT
 $PY -m hardaudit scan --config-only --json "$out/before.json" --html "$out/before.html" --fix-script "$out/fix.sh" --quiet || true
 bash "$out/fix.sh" > "$out/preview.txt"
 bash "$out/fix.sh" --apply | tee "$out/apply.txt"

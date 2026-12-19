@@ -63,6 +63,9 @@ jobs:
           sudo chown -R "$USER" out
           python tools/ci_compare.py out/before.json out/after.json
           python -m hardaudit diff out/before.json out/after.json || true
+      - name: Make the reports readable for upload
+        if: always()
+        run: sudo chmod -R a+rX out || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
