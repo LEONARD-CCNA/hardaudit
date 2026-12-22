@@ -48,7 +48,20 @@ def _split(line: str) -> tuple[str, str] | None:
     m = re.match(r"^(\S+?)\s*(?:=\s*|\s+)(.*)$", line)
     if not m:
         return line.lower(), ""
-    return m.group(1).lower(), m.group(2).strip().strip('"')
+    return m.group(1).lower(), _value(m.group(2))
+
+
+def _value(text: str) -> str:
+    """The value without its quotes or a comment after it, which sshd allows since OpenSSH 8.5."""
+    out, quoted = "", False
+    for i, ch in enumerate(text):
+        if ch == '"':
+            quoted = not quoted
+        elif ch == "#" and not quoted and (i == 0 or text[i - 1].isspace()):
+            break
+        else:
+            out += ch
+    return out.strip()
 
 
 def parse(system: System) -> SshdConfig | None:

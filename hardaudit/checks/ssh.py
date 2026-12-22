@@ -81,6 +81,26 @@ def root_login(system):
 @check("SSH-02", "SSH passwords are turned off", "ssh", "medium",
        "Password logins can be guessed by the bots that try every server on the internet all day. Keys can't.")
 def password_auth(system):
+    cfg, early = _get(system)
+    if early:
+        return early
+    methods = cfg.value("authenticationmethods", "any").lower().split()
+    if methods and methods != ["any"] and all("publickey" in m.split(",") for m in methods):
+        s = cfg.get("authenticationmethods")
+        return passed("Every login needs a key; a password alone isn't enough.", [f"{s.where}  AuthenticationMethods {s.value}"])
+    # Turning PasswordAuthentication off isn't enough by itself: with UsePAM on, keyboard-interactive logins ask
+    # for the same password.
+    keyboard = cfg.get("kbdinteractiveauthentication") or cfg.get("challengeresponseauthentication")
+    if (cfg.value("passwordauthentication", "yes").lower() == "no" and cfg.value("usepam", "no").lower() == "yes"
+            and (keyboard is None or keyboard.value.lower() == "yes")):
+        s = cfg.get("passwordauthentication")
+        where = [f"{s.where}  PasswordAuthentication no", f"{cfg.get('usepam').where}  UsePAM yes",
+                 f"{keyboard.where}  KbdInteractiveAuthentication yes" if keyboard else
+                 "KbdInteractiveAuthentication isn't set, so sshd uses its default: yes"]
+        return failed("PasswordAuthentication is no, but keyboard-interactive logins still accept the same passwords.", where,
+                      advice="Set 'KbdInteractiveAuthentication no' as well (ChallengeResponseAuthentication before OpenSSH 8.7), "
+                             "check from a second terminal that your key still works, then reload sshd. If it's there for "
+                             "one-time codes, require a key with it: 'AuthenticationMethods publickey,keyboard-interactive'.")
     return _setting(
         system, "passwordauthentication", "yes", lambda v: v == "no",
         label="PasswordAuthentication", fix_value=None,

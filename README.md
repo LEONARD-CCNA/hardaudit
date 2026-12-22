@@ -138,7 +138,7 @@ Checks only report; they never change anything. Fixes are plain data, such as "c
 
 ## Tests
 
-75 tests run against two complete example servers built in a temporary folder: a neglected Ubuntu web server and the same server after hardening. The neglected one must fail exactly the 40 checks it should; the hardened one must score 100. Other tests:
+77 tests run against two complete example servers built in a temporary folder: a neglected Ubuntu web server and the same server after hardening. The neglected one must fail exactly the 40 checks it should; the hardened one must score 100. Other tests:
 
 - the fix script's preview changes no file;
 - `--apply` fixes every failure it claims to, without breaking anything else;

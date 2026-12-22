@@ -133,3 +133,10 @@ def test_unreadable_sysctl_file_is_skipped(tree):
         return   # root can read everything
     tree.file("/etc/sysctl.d/10-secret.conf", "kernel.sysrq = 0\n", 0o000)
     assert sysctl.persistent(tree.system(), "kernel.sysrq") is None
+
+
+def test_sshd_comments_after_a_value(tree):
+    tree.file("/etc/ssh/sshd_config", 'PermitRootLogin no   # agreed with Brian\nBanner "/etc/issue #1.net"\nPort 22\n')
+    cfg = sshd.parse(tree.system())
+    assert cfg.value("permitrootlogin", "?") == "no"
+    assert cfg.value("banner", "?") == "/etc/issue #1.net"

@@ -296,3 +296,13 @@ def test_unset_setting_that_is_right_now_is_not_assumed_to_revert(hard_tree):
     s = LiveSystem(hard_tree, {"fs.protected_symlinks": "1", "fs.protected_hardlinks": "1"})
     found, _ = statuses(s, only={"kernel"})
     assert found["KRN-14"].status == "pass"
+
+
+def test_keyboard_interactive_logins_count_as_passwords(tree):
+    healthy_ssh = "PasswordAuthentication no\nUsePAM yes\n"
+    for extra, expected in [("", "fail"), ("KbdInteractiveAuthentication yes\n", "fail"),
+                            ("KbdInteractiveAuthentication no\n", "pass"), ("ChallengeResponseAuthentication no\n", "pass"),
+                            ("AuthenticationMethods publickey,keyboard-interactive\n", "pass")]:
+        tree.file("/etc/ssh/sshd_config", healthy_ssh + extra)
+        found, _ = statuses(tree.system(), only={"ssh"})
+        assert found["SSH-02"].status == expected, extra
